@@ -31,6 +31,7 @@
   .swatch { width: 18px; height: 18px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1px #ccc; }
   .swatch.east   { background: #8C4A2E; }
   .swatch.west   { background: #7A7AA8; }
+  .swatch.rec    { background: #D4AF37; border: 3px solid #14143C; }
   .swatch.radius { background: #14143C; }
   .swatch.mil    { background: #D4AF37; border-radius: 0; transform: rotate(45deg); width: 14px; height: 14px; }
   #list-header {
@@ -65,6 +66,23 @@
   .pin-num.east   { background: #8C4A2E; }
   .pin-num.west   { background: #7A7AA8; }
   .pin-num.radius { background: #14143C; }
+  /* Recommended properties — bigger gold pin with navy border */
+  .pin-num.recommended {
+    width: 42px; height: 42px; font-size: 16px;
+    background: #D4AF37; color: #14143C;
+    border: 3px solid #14143C;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  }
+  .prop-row.recommended {
+    background: #FFF8E1;
+    border-left: 4px solid #D4AF37;
+  }
+  .prop-row.recommended:hover { background: #FFF1C4; }
+  .prop-row .id-circle.rec {
+    background: #D4AF37;
+    border: 2px solid #14143C;
+    color: #14143C;
+  }
   /* Popup */
   .leaflet-popup-content-wrapper {
     border-radius: 6px; padding: 0; box-shadow: 0 2px 14px rgba(0,0,0,0.25);
@@ -120,6 +138,7 @@
       </div>
     </header>
     <div class="legend">
+      <div class="legend-row"><div class="swatch rec"></div><span><strong>Recommended (5)</strong> &mdash; clears 65-DH gate</span></div>
       <div class="legend-row"><div class="swatch east"></div><span>IE East submarket (12 buildings)</span></div>
       <div class="legend-row"><div class="swatch west"></div><span>IE West submarket (9 buildings)</span></div>
       <div class="legend-row"><div class="swatch radius"></div><span>Radius / current NEXCOM</span></div>
@@ -150,7 +169,14 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r
 }).addTo(map);
 
 // Helper: HTML pin icon for properties
-function pinIcon(num, submkt) {
+function pinIcon(num, submkt, recommended) {
+  if (recommended) {
+    return L.divIcon({
+      className: '',
+      html: `<div class="pin-num recommended">${num}</div>`,
+      iconSize: [42, 42], iconAnchor: [21, 21],
+    });
+  }
   const cls = submkt === 'IE West' ? 'west' : 'east';
   return L.divIcon({
     className: '',
@@ -212,10 +238,16 @@ function popupHtml(p) {
   </div>`;
 }
 
-// Place property markers
+// Place property markers — draw non-recommended first so recommended (gold, larger) sit on top
 const markers = {};
-PROPS.forEach(p => {
-  const m = L.marker([p.lat, p.lon], { icon: pinIcon(p.id, p.submarket) })
+PROPS.filter(p => !p.compliant).forEach(p => {
+  const m = L.marker([p.lat, p.lon], { icon: pinIcon(p.id, p.submarket, false) })
+    .addTo(map)
+    .bindPopup(popupHtml(p), { maxWidth: 300 });
+  markers[p.id] = m;
+});
+PROPS.filter(p => p.compliant).forEach(p => {
+  const m = L.marker([p.lat, p.lon], { icon: pinIcon(p.id, p.submarket, true), zIndexOffset: 1000 })
     .addTo(map)
     .bindPopup(popupHtml(p), { maxWidth: 300 });
   markers[p.id] = m;
@@ -238,16 +270,21 @@ L.marker(SBD, { icon: starIcon() })
   .addTo(map)
   .bindPopup('<div class="pop"><div class="body"><h3>San Bernardino International Airport</h3><div class="addr">Former Norton AFB</div></div></div>');
 
-// Build sidebar list
+// Build sidebar list — recommended properties first, then the rest by ID
 const listEl = document.getElementById('list');
-PROPS.slice().sort((a, b) => a.id - b.id).forEach(p => {
+const sortedProps = PROPS.slice().sort((a, b) => {
+  if (a.compliant !== b.compliant) return a.compliant ? -1 : 1;
+  return a.id - b.id;
+});
+sortedProps.forEach(p => {
   const isWest = p.submarket === 'IE West';
   const row = document.createElement('div');
-  row.className = 'prop-row';
+  row.className = 'prop-row' + (p.compliant ? ' recommended' : '');
+  const idClass = p.compliant ? 'rec' : (isWest ? 'west' : 'east');
   row.innerHTML = `
-    <div class="id-circle ${isWest ? 'west' : 'east'}">${p.id}</div>
+    <div class="id-circle ${idClass}">${p.id}</div>
     <div class="info">
-      <div class="name">${p.name}${p.compliant ? '<span class="check"> ✓</span>' : ''}</div>
+      <div class="name">${p.name}${p.compliant ? '<span class="check"> ✓ Recommended</span>' : ''}</div>
       <div class="meta">${p.city.split(',')[0]} • ${fmt(p.sf)} SF • ${p.dh} DH</div>
     </div>
   `;
